@@ -2,13 +2,33 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Xplodman\FilamentApproval\Enums\ApprovalStatusEnum;
 use Xplodman\FilamentApproval\Enums\ApprovalTypeEnum;
 
+/**
+ * @property string $id
+ * @property ApprovalTypeEnum $request_type
+ * @property int $requester_id
+ * @property string $approvable_type
+ * @property string|null $approvable_id
+ * @property array|null $attributes
+ * @property array|null $relationships
+ * @property array|null $original_data
+ * @property string|null $resource_class
+ * @property ApprovalStatusEnum $status
+ * @property int|null $decided_by_id
+ * @property string|null $decided_reason
+ * @property Carbon|null $decided_at
+ */
 class ApprovalRequest extends Model
 {
+    use HasUlids;
+
     protected $casts = [
+        'request_type' => ApprovalTypeEnum::class,
         'attributes' => 'array',
         'relationships' => 'array',
         'original_data' => 'array',

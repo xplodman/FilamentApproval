@@ -11,6 +11,7 @@ use Livewire\Features\SupportTesting\Testable;
 use Spatie\LaravelPackageTools\Commands\InstallCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Xplodman\FilamentApproval\Models\ApprovalRequest;
 use Xplodman\FilamentApproval\Resources\ApprovalRequestResource;
 use Xplodman\FilamentApproval\Testing\TestsFilamentApproval;
 
@@ -74,8 +75,8 @@ class FilamentApprovalServiceProvider extends PackageServiceProvider
 
         // Register the configurable model
         $this->app->bind(
-            \Xplodman\FilamentApproval\Models\ApprovalRequest::class,
-            config('filamentapproval.approval_request_model', \Xplodman\FilamentApproval\Models\ApprovalRequest::class)
+            ApprovalRequest::class,
+            config('filamentapproval.approval_request_model', ApprovalRequest::class)
         );
 
         // Handle Stubs
