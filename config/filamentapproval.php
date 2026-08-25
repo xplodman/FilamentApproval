@@ -1,5 +1,7 @@
 <?php
 
+use Xplodman\FilamentApproval\Models\ApprovalRequest;
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -21,7 +23,7 @@ return [
     | You can override this to use a custom model (e.g., MongoDB model).
     |
     */
-    'approval_request_model' => \Xplodman\FilamentApproval\Models\ApprovalRequest::class,
+    'approval_request_model' => ApprovalRequest::class,
 
     /*
     |--------------------------------------------------------------------------
@@ -59,15 +61,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Debug Mode
+    | Approvable Relations
     |--------------------------------------------------------------------------
     |
-    | Enable debug mode to show detailed debug information in the diff view.
-    | This includes raw values, cast types, normalization details, and
-    | comparison logic information for troubleshooting.
+    | When an approved create/edit request also carries relation data (e.g.
+    | tag IDs, line items), describe how to apply it here, keyed by the
+    | approvable model's class name. A resource can override this per-model
+    | by defining a static `approvalRelations(): array` method instead.
+    |
+    | Example:
+    | \App\Models\Post::class => [
+    |     'tags' => ['type' => 'belongsToMany', 'field' => 'tag_ids'],
+    | ],
     |
     */
-    'debug' => false,
+    'approvable_relations' => [],
 
     /*
     |--------------------------------------------------------------------------

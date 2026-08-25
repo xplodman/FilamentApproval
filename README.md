@@ -14,7 +14,7 @@ A powerful Filament plugin that adds approval workflows to your create, edit, an
 - 👥 **User-Friendly** - Clear notifications and intuitive approval interface
 - 🔐 **Permission-Based** - Configurable bypass permissions for administrators
 - 📊 **Rich Management** - Comprehensive approval request management interface
-- 🎨 **Filament Native** - Built specifically for Filament v4 with modern UI components
+- 🎨 **Filament Native** - Built for Filament v4 and v5 with modern UI components
 - 🔍 **Detailed Tracking** - Track changes, original data, and approval history
 - ⚡ **Performance Optimized** - Efficient database queries and indexing
 

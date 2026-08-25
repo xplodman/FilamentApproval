@@ -10,8 +10,10 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Xplodman\FilamentApproval\Enums\ApprovalStatusEnum;
 use Xplodman\FilamentApproval\Enums\ApprovalTypeEnum;
+use Xplodman\FilamentApproval\Models\ApprovalRequest;
 use Xplodman\FilamentApproval\Resources\ApprovalRequestResource\Pages\EditApprovalRequest;
 use Xplodman\FilamentApproval\Resources\ApprovalRequestResource\Pages\ListApprovalRequests;
+use Xplodman\FilamentApproval\Support\ApprovalGate;
 
 class ApprovalRequestResource extends Resource
 {
@@ -23,7 +25,7 @@ class ApprovalRequestResource extends Resource
 
     public static function getModel(): string
     {
-        return config('filamentapproval.approval_request_model', \Xplodman\FilamentApproval\Models\ApprovalRequest::class);
+        return config('filamentapproval.approval_request_model', ApprovalRequest::class);
     }
 
     public static function getNavigationIcon(): ?string
@@ -58,7 +60,7 @@ class ApprovalRequestResource extends Resource
 
     public static function canEdit(Model $record): bool
     {
-        return auth()->user()->hasRole('administrator');
+        return ApprovalGate::canApprove() || ApprovalGate::canReject();
     }
 
     public static function table(Table $table): Table
@@ -110,7 +112,7 @@ class ApprovalRequestResource extends Resource
                 // Model type filter
                 SelectFilter::make('approvable_type')
                     ->options(function () {
-                        $modelClass = config('filamentapproval.approval_request_model', \Xplodman\FilamentApproval\Models\ApprovalRequest::class);
+                        $modelClass = config('filamentapproval.approval_request_model', ApprovalRequest::class);
 
                         return $modelClass::query()
                             ->select('approvable_type')

@@ -12,3 +12,12 @@ phpunit.xml
 phpstan.neon
 testbench.yaml
 vendor
+
+# Ruflo local secrets and runtime data
+.env
+.env.local
+.env.*.local
+.claude/
+.claude-flow/
+.swarm/
+ruvector.db

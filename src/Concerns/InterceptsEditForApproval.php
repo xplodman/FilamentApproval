@@ -6,19 +6,20 @@ use Filament\Actions;
 use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
+use Xplodman\FilamentApproval\Actions\SubmitApprovalRequest;
 use Xplodman\FilamentApproval\Enums\ApprovalStatusEnum;
 use Xplodman\FilamentApproval\Enums\ApprovalTypeEnum;
 use Xplodman\FilamentApproval\Models\ApprovalRequest;
+use Xplodman\FilamentApproval\Support\ApprovalGate;
+use Xplodman\FilamentApproval\Support\ChangeDiffer;
 
 /**
- * Trait to intercept Filament EditRecord flow
- * and create an ApprovalRequest instead of updating directly.
+ * Trait to intercept Filament's EditRecord flow and submit an
+ * ApprovalRequest instead of updating/deleting directly, for users who
+ * can't bypass approval.
  */
 trait InterceptsEditForApproval
 {
-    /**
-     * Header actions: inject Delete action that requests approval for non-bypass users.
-     */
     protected function getHeaderActions(): array
     {
         $actions = method_exists(get_parent_class($this) ?: self::class, 'getHeaderActions')
@@ -27,27 +28,28 @@ trait InterceptsEditForApproval
 
         $actions[] = DeleteAction::make()
             ->before(function (DeleteAction $action) {
-                if ($this->isBypassUser()) {
-                    return; // allow actual delete
+                if (ApprovalGate::canBypass()) {
+                    return;
                 }
 
                 /** @var Model $record */
                 $record = $this->getRecord();
 
                 if ($this->hasPendingApproval($record)) {
-                    Notification::make()
-                        ->warning()
-                        ->title('Pending Approval Exists')
-                        ->body(class_basename($this->getModel()) . ' already has changes awaiting approval.')
-                        ->persistent()
-                        ->send();
-
+                    $this->notifyPendingApprovalExists();
                     $action->cancel();
 
                     return;
                 }
 
-                $this->requestDeleteApproval($record);
+                app(SubmitApprovalRequest::class)->handle(
+                    type: ApprovalTypeEnum::DELETE,
+                    approvableType: $this->getModel(),
+                    approvableId: $record->getKey(),
+                    attributes: [],
+                    originalData: $record->getAttributes(),
+                    resourceClass: $this->getResource(),
+                );
 
                 Notification::make()
                     ->title('Approval Requested')
@@ -61,12 +63,9 @@ trait InterceptsEditForApproval
         return $actions;
     }
 
-    /**
-     * Before saving, request edit approval for non-bypass users.
-     */
     protected function beforeSave(): void
     {
-        if ($this->isBypassUser()) {
+        if (ApprovalGate::canBypass()) {
             return;
         }
 
@@ -74,59 +73,46 @@ trait InterceptsEditForApproval
         $record = $this->getRecord();
 
         if ($this->hasPendingApproval($record)) {
-            Notification::make()
-                ->warning()
-                ->title('Pending Approval Exists')
-                ->body(class_basename($this->getModel()) . ' already has changes awaiting approval.')
-                ->persistent()
-                ->send();
-
+            $this->notifyPendingApprovalExists();
             $this->halt();
         }
 
         $formData = (property_exists($this, 'data') && is_array($this->data ?? null)) ? $this->data : [];
-        $changes = $this->detectAttributeChanges($record, $formData);
 
-        if (! empty($changes)) {
-            $this->requestEditApproval($record, $formData, $record->getAttributes());
-
-            Notification::make()
-                ->title('Approval Requested')
-                ->body('Your changes will be applied after approval.')
-                ->success()
-                ->send();
-
-            $this->halt();
+        if (! $this->submitEditApprovalIfChanged($record, $formData)) {
+            return;
         }
+
+        Notification::make()
+            ->title('Approval Requested')
+            ->body('Your changes will be applied after approval.')
+            ->success()
+            ->send();
+
+        $this->halt();
     }
 
     /**
-     * Ensure updates route through approval for non-bypass users as a safeguard.
+     * Safeguard: if `beforeSave()` didn't halt execution for some reason,
+     * still route the update through approval rather than saving directly.
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        if ($this->isBypassUser()) {
+        if (ApprovalGate::canBypass()) {
             return parent::handleRecordUpdate($record, $data);
         }
 
-        $changes = $this->detectAttributeChanges($record, $data);
-        if (! empty($changes)) {
-            $this->requestEditApproval($record, $data, $record->getAttributes());
-
+        if ($this->submitEditApprovalIfChanged($record, $data)) {
             return $record;
         }
 
         return parent::handleRecordUpdate($record, $data);
     }
 
-    /**
-     * Change Save label based on whether user can bypass approvals.
-     */
     protected function getSaveFormAction(): Actions\Action
     {
-        $action = parent::getSaveFormAction();
-
-        return $action->label(fn () => $this->isBypassUser() ? 'Save' : 'Submit for Approval');
+        return parent::getSaveFormAction()
+            ->label(fn () => ApprovalGate::canBypass() ? 'Save' : 'Submit for Approval');
     }
 
     protected function getRedirectUrl(): string
@@ -140,16 +126,29 @@ trait InterceptsEditForApproval
     }
 
     /**
-     * Helpers
+     * Submits an edit approval request if `$incoming` actually differs from
+     * the record's current attributes. Returns whether a request was
+     * submitted.
      */
-    protected function isBypassUser(): bool
+    protected function submitEditApprovalIfChanged(Model $record, array $incoming): bool
     {
-        $permission = config('filamentapproval.permissions.bypass');
-        if (empty($permission)) {
+        $original = $record->getAttributes();
+        $differ = ChangeDiffer::forModel($record);
+
+        if (! $differ->hasChanges($original, $incoming)) {
             return false;
         }
 
-        return auth()->user()?->can($permission) ?? false;
+        app(SubmitApprovalRequest::class)->handle(
+            type: ApprovalTypeEnum::EDIT,
+            approvableType: $this->getModel(),
+            approvableId: $record->getKey(),
+            attributes: $incoming,
+            originalData: $original,
+            resourceClass: $this->getResource(),
+        );
+
+        return true;
     }
 
     protected function hasPendingApproval(Model $record): bool
@@ -163,60 +162,13 @@ trait InterceptsEditForApproval
             ->exists();
     }
 
-    protected function requestEditApproval(Model $record, array $proposedData, array $originalData): void
+    protected function notifyPendingApprovalExists(): void
     {
-        $approvalModel = config('filamentapproval.approval_request_model', ApprovalRequest::class);
-
-        $approvalModel::create([
-            'request_type' => ApprovalTypeEnum::EDIT,
-            'requester_id' => auth()->id(),
-            'approvable_type' => $this->getModel(),
-            'approvable_id' => $record->getKey(),
-            'attributes' => $proposedData,
-            'relationships' => [],
-            'original_data' => $originalData,
-            'resource_class' => $this->getResource(),
-            'status' => ApprovalStatusEnum::PENDING,
-        ]);
-    }
-
-    protected function requestDeleteApproval(Model $record): void
-    {
-        $approvalModel = config('filamentapproval.approval_request_model', ApprovalRequest::class);
-
-        $approvalModel::create([
-            'request_type' => ApprovalTypeEnum::DELETE,
-            'requester_id' => auth()->id(),
-            'approvable_type' => $this->getModel(),
-            'approvable_id' => $record->getKey(),
-            'attributes' => [],
-            'relationships' => [],
-            'original_data' => $record->getAttributes(),
-            'resource_class' => $this->getResource(),
-            'status' => ApprovalStatusEnum::PENDING,
-        ]);
-    }
-
-    /**
-     * Simple attribute diff; override in your project if needed.
-     */
-    protected function detectAttributeChanges(Model $record, array $incoming): array
-    {
-        $original = $record->getAttributes();
-        $diff = [];
-
-        foreach ($incoming as $key => $value) {
-            if (! array_key_exists($key, $original)) {
-                $diff[$key] = $value;
-
-                continue;
-            }
-
-            if ($original[$key] !== $value) {
-                $diff[$key] = $value;
-            }
-        }
-
-        return $diff;
+        Notification::make()
+            ->warning()
+            ->title('Pending Approval Exists')
+            ->body(class_basename($this->getModel()) . ' already has changes awaiting approval.')
+            ->persistent()
+            ->send();
     }
 }
